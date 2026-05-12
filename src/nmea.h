@@ -71,9 +71,12 @@ public:
 private:
 	void handleHeading(float heading_deg, float heading_stddev_deg);
 	void request_unicore_messages();
+	void request_unicore_messages(const char *port_name);
+	bool probe_unicore_at_current_baud(unsigned timeout_ms);
 
 	UnicoreParser _unicore_parser;
 	gps_abstime _unicore_heading_received_last;
+	const char *_unicore_output_port{nullptr};
 
 	enum class NMEADecodeState {
 		uninit,

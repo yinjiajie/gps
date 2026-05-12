@@ -58,6 +58,8 @@
 #define MAX(X,Y)    ((X) > (Y) ? (X) : (Y))
 #define NMEA_UNUSED(x) (void)x;
 
+static constexpr const char *kUm982OutputPort = "COM2";
+
 /**** Warning macros, disable to save memory */
 #define NMEA_WARN(...)         {GPS_WARN(__VA_ARGS__);}
 #define NMEA_DEBUG(...)        {/*GPS_WARN(__VA_ARGS__);*/}
@@ -1050,44 +1052,61 @@ void GPSDriverNMEA::handleHeading(float heading_deg, float heading_stddev_deg)
 	_gps_position->heading_accuracy = heading_stddev_rad;
 }
 
+void GPSDriverNMEA::request_unicore_messages(const char *port_name)
+{
+	char buf[40] {};
+
+	// Configure position messages on the selected UM982 port. Don't save it though.
+	snprintf(buf, sizeof(buf), "GPGGA %s 0.2\r\n", port_name);
+	write((uint8_t *)buf, strlen(buf));
+
+	snprintf(buf, sizeof(buf), "UNIAGRICA %s 0.2\r\n", port_name);
+	write((uint8_t *)buf, strlen(buf));
+
+	snprintf(buf, sizeof(buf), "UNIHEADINGA %s 0.2\r\n", port_name);
+	write((uint8_t *)buf, strlen(buf));
+
+	snprintf(buf, sizeof(buf), "GPGST %s 1.0\r\n", port_name);
+	write((uint8_t *)buf, strlen(buf));
+
+	snprintf(buf, sizeof(buf), "GPGSA %s 1.0\r\n", port_name);
+	write((uint8_t *)buf, strlen(buf));
+
+	snprintf(buf, sizeof(buf), "GPRMC %s 1.0\r\n", port_name);
+	write((uint8_t *)buf, strlen(buf));
+}
+
 void GPSDriverNMEA::request_unicore_messages()
 {
-	// Configure position messages on serial port. Don't save it though.
-	{
-		// position
-		uint8_t buf[] = "GPGGA COM1 0.2\r\n";
-		write(buf, sizeof(buf) - 1);
+	if (_unicore_output_port != nullptr) {
+		request_unicore_messages(_unicore_output_port);
+		return;
 	}
 
-	{
-		// velocity
-		uint8_t buf[] = "UNIAGRICA COM1 0.2\r\n";
-		write(buf, sizeof(buf) - 1);
+	request_unicore_messages(kUm982OutputPort);
+}
+
+bool GPSDriverNMEA::probe_unicore_at_current_baud(unsigned timeout_ms)
+{
+	const char * const candidate_ports[] = {kUm982OutputPort};
+
+	for (const char *port_name : candidate_ports) {
+		request_unicore_messages(port_name);
+
+		// Allow the whole command burst to leave the UART even at low baudrates.
+		gps_usleep(120000);
+
+		decodeInit();
+		const int ret = receive(timeout_ms);
+		gps_usleep(2000);
+
+		if (_POS_received || ret > 0) {
+			_unicore_output_port = port_name;
+			return true;
+		}
 	}
 
-	{
-		// heading
-		uint8_t buf[] = "UNIHEADINGA COM1 0.2\r\n";
-		write(buf, sizeof(buf) - 1);
-	}
-
-	{
-		// eph, epv
-		uint8_t buf[] = "GPGST COM1 1.0\r\n";
-		write(buf, sizeof(buf) - 1);
-	}
-
-	{
-		// vdop
-		uint8_t buf[] = "GPGSA COM1 1.0\r\n";
-		write(buf, sizeof(buf) - 1);
-	}
-
-	{
-		// time
-		uint8_t buf[] = "GPRMC COM1 1.0\r\n";
-		write(buf, sizeof(buf) - 1);
-	}
+	return false;
 }
 
 #define HEXDIGIT_CHAR(d) ((char)((d) + (((d) < 0xA) ? '0' : 'A'-0xA)))
@@ -1201,6 +1220,10 @@ int GPSDriverNMEA::configure(unsigned &baudrate, const GPSConfig &config)
 		if (_POS_received || ret > 0) {
 			return 0;
 		}
+
+		if (probe_unicore_at_current_baud(600)) {
+			return 0;
+		}
 	}
 
 	// If we haven't found the GPS with the defined baudrate, we try other rates
@@ -1221,6 +1244,13 @@ int GPSDriverNMEA::configure(unsigned &baudrate, const GPSConfig &config)
 
 		// If a valid POS message is received we have GPS
 		if (_POS_received || ret > 0) {
+			return 0;
+		}
+
+		// Some UM982 configurations stay quiet until explicitly asked to emit
+		// NMEA/Unicore messages. Probe only on the default Unicore baudrate to
+		// avoid doubling startup time on every auto-detected NMEA device.
+		if (test_baudrate == NMEA_DEFAULT_BAUDRATE && probe_unicore_at_current_baud(600)) {
 			return 0;
 		}
 	}
