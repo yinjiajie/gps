@@ -1060,7 +1060,9 @@ void GPSDriverNMEA::request_unicore_messages(const char *port_name)
 	snprintf(buf, sizeof(buf), "GPGGA %s 0.2\r\n", port_name);
 	write((uint8_t *)buf, strlen(buf));
 
-	snprintf(buf, sizeof(buf), "UNIAGRICA %s 0.2\r\n", port_name);
+	// UM982 publishes this sentence as #AGRICA and some firmwares reject the
+	// UNIAGRICA command alias.
+	snprintf(buf, sizeof(buf), "AGRICA %s 0.2\r\n", port_name);
 	write((uint8_t *)buf, strlen(buf));
 
 	snprintf(buf, sizeof(buf), "UNIHEADINGA %s 0.2\r\n", port_name);
