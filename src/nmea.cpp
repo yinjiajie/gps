@@ -989,11 +989,11 @@ int GPSDriverNMEA::receive(unsigned timeout)
 
 					// Don't mark this as handled, just publish it with position later.
 
-					// Receiving this message tells us that we are talking to a UM982. If
-					// UNIHEADINGA is not configured by default, we request it now.
-
-					if (gps_absolute_time() - _unicore_heading_received_last > 1000000) {
+					// Receiving this message tells us that we are talking to a UM982.
+					// Request the expected output set once on first detection.
+					if (!_unicore_messages_requested) {
 						request_unicore_messages();
+						_unicore_messages_requested = true;
 					}
 
 					_gps_position->vel_m_s = _unicore_parser.agrica().velocity_m_s;

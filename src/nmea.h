@@ -74,6 +74,7 @@ private:
 
 	UnicoreParser _unicore_parser;
 	gps_abstime _unicore_heading_received_last;
+	bool _unicore_messages_requested{false};
 
 	enum class NMEADecodeState {
 		uninit,
